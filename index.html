@@ -2,10 +2,267 @@
 <html lang="th">
 <head>
 <meta charset="UTF-8">
-<title>GSP.1 Utility Monthly Report</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equipment Breakdown GSP#1 Utility</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",Tahoma,sans-serif;background:#eef2f7;color:#1f2937}
+  header{display:flex;align-items:center;justify-content:space-between;padding:14px 24px;background:#fff;border-bottom:4px solid #1fd1c4}
+  header h1{margin:0;font-size:30px;font-weight:800;letter-spacing:.5px}
+  header h1 .red{color:#e3001b}
+  .badge{font-weight:800;color:#1e3a8a;font-size:18px}
+  .wrap{max-width:1400px;margin:16px auto;padding:0 16px}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fff;padding:10px 14px;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:12px}
+  .toolbar label{font-size:14px;font-weight:600}
+  .toolbar select,.toolbar input{padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px}
+  button{padding:7px 12px;border:none;border-radius:6px;background:#1e40af;color:#fff;font-size:14px;cursor:pointer}
+  button:hover{opacity:.9}
+  button.gray{background:#64748b}
+  button.green{background:#16a34a}
+  button.red{background:#dc2626}
+  .spacer{flex:1}
+  .status{font-size:13px;color:#16a34a;min-width:120px}
+  .card{background:#fff;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:12px;margin-bottom:12px}
+  .card h2{margin:0 0 8px;font-size:17px;color:#1e3a8a}
+  #chartBox{position:relative;background:#d9dee8;border-radius:6px;padding:6px}
+  #chart{width:100%;height:auto;display:block}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid #475569;text-align:center;padding:0}
+  th{background:#d9dee8;padding:6px 2px;font-weight:700}
+  td.name{text-align:left;font-weight:700;padding:4px 6px;background:#d9dee8;white-space:nowrap}
+  td.name input{border:none;background:transparent;font-weight:700;width:130px;font-size:14px}
+  td.name .sw{display:inline-block;width:10px;height:10px;margin-right:4px;vertical-align:middle}
+  td input.v{width:100%;border:none;text-align:center;font-size:14px;font-weight:700;padding:6px 0;background:#e9edf4}
+  td input.v:focus,td.name input:focus{outline:2px solid #2563eb;background:#fff}
+  th.sel,td.sel{outline:3px solid #e3001b;outline-offset:-3px}
+  td.sumcol{background:#fff7d6;font-weight:800}
+  .del{background:none;color:#dc2626;padding:0 4px;font-size:16px}
+  .notes-row{display:grid;grid-template-columns:110px 170px 1fr 40px;gap:6px;margin-bottom:6px}
+  .notes-row select,.notes-row input{padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;width:100%}
+  .hint{font-size:12px;color:#64748b;margin-top:6px}
+  @media print{.toolbar,.noprint,.del{display:none!important}body{background:#fff}.card{box-shadow:none}}
+</style>
 </head>
 <body>
-<h1>รายงานประจำเดือน Utility GSP.1</h1>
-<p>ทดสอบเว็บไซต์ใช้งานได้</p>
+<header>
+  <div class="badge">OPEX</div>
+  <h1>Equipment <span class="red">Breakdown</span> GSP#1 Utility</h1>
+  <div class="badge">PTT</div>
+</header>
+
+<div class="wrap">
+  <div class="toolbar">
+    <label>ปีรายงาน</label>
+    <input id="repYear" type="number" style="width:90px">
+    <label>เดือนที่รายงาน</label>
+    <select id="selMonth"></select>
+    <button class="green" onclick="saveData()">💾 บันทึก</button>
+    <button class="gray" onclick="addRow()">＋ เพิ่มอุปกรณ์</button>
+    <button class="gray" onclick="exportJSON()">⬇ Export</button>
+    <button class="gray" onclick="document.getElementById('fileIn').click()">⬆ Import</button>
+    <input id="fileIn" type="file" accept=".json" style="display:none" onchange="importJSON(event)">
+    <button class="gray" onclick="window.print()">🖨 Print / PDF</button>
+    <button class="red" onclick="resetData()">↺ ค่าตั้งต้น</button>
+    <span class="spacer"></span>
+    <span class="status" id="status"></span>
+  </div>
+
+  <div class="card">
+    <div id="chartBox"><svg id="chart" viewBox="0 0 1400 440"></svg></div>
+    <table id="tbl"></table>
+    <div class="hint noprint">คลิกที่ตัวเลขในตารางเพื่อแก้ไข กราฟจะอัปเดตทันที แล้วกด "บันทึก" ข้อมูลเก็บในเบราว์เซอร์เครื่องนี้ (ใช้ Export/Import เพื่อส่งต่อข้อมูล)</div>
+  </div>
+
+  <div class="card">
+    <h2>หมายเหตุเหตุการณ์ (แสดงบนกราฟ)</h2>
+    <div id="notes"></div>
+    <button class="gray noprint" onclick="addNote()">＋ เพิ่มหมายเหตุ</button>
+  </div>
+</div>
+
+<script>
+const KEY = 'gsp1_eq_breakdown_v1';
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const COLORS = ['#3b6fd6','#f28a30','#a0a0a0','#ffc000','#5b9bd5','#70ad47','#1f3864','#c55a11','#7030a0','#00b0a0','#e3001b','#8c8c00'];
+
+const DEFAULT = {
+  year: 2026,
+  selMonth: 5,
+  pastYears: ['2023','2024','2025'],
+  rows: [
+    {name:'Air Compressor', past:[1,2,2], m:[0,0,0,0,0,0,0,0,0,0,0,0]},
+    {name:'Refrig',         past:[0,0,1], m:[0,0,0,0,0,0,0,0,0,0,0,0]},
+    {name:'Cooling fan',    past:[2,0,1], m:[0,0,0,0,0,0,0,0,0,0,0,0]},
+    {name:'Aux.boiler',     past:[0,1,0], m:[0,0,0,0,0,0,0,0,0,0,0,0]},
+    {name:'WHB',            past:[1,1,1], m:[0,0,0,0,0,0,0,0,0,0,0,0]},
+    {name:'CHP.boiler',     past:[3,3,2], m:[0,0,0,0,1,0,0,0,0,0,0,0]},
+    {name:'Sales gas',      past:[0,0,0], m:[0,0,0,0,1,0,0,0,0,0,0,0]},
+    {name:'Gen.3',          past:[1,2,1], m:[0,0,0,0,0,0,0,0,0,0,0,0]}
+  ],
+  notes: [
+    {month:4, row:5, text:'ฝนตกฟ้าคะนอง CHP Burner Trip ด้วยสัญญาณ 723XS1055 Supplementary Firing Fault'},
+    {month:4, row:6, text:'Sales Gas Trip จากสัญญาณ Unit Valve Out Of Position SD (706-HSV-002 ปิดตัว)'}
+  ]
+};
+
+let data;
+function clone(o){return JSON.parse(JSON.stringify(o));}
+function load(){
+  try{ const s = localStorage.getItem(KEY); data = s ? JSON.parse(s) : clone(DEFAULT); }
+  catch(e){ data = clone(DEFAULT); }
+}
+function setStatus(t){ const el=document.getElementById('status'); el.textContent=t; setTimeout(()=>{ if(el.textContent===t) el.textContent=''; },2500); }
+function saveData(){ localStorage.setItem(KEY, JSON.stringify(data)); setStatus('✔ บันทึกแล้ว'); }
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function num(v){ const n = parseInt(v,10); return isNaN(n)||n<0 ? 0 : n; }
+function total(){ let t=0; data.rows.forEach(r=>r.m.forEach(v=>t+=num(v))); return t; }
+
+/* ---------- Toolbar ---------- */
+function renderToolbar(){
+  document.getElementById('repYear').value = data.year;
+  const sel = document.getElementById('selMonth');
+  sel.innerHTML = MONTHS.map((m,i)=>`<option value="${i}" ${i==data.selMonth?'selected':''}>${m}</option>`).join('');
+}
+document.getElementById('repYear').addEventListener('change', e=>{ data.year = num(e.target.value)||data.year; renderAll(); });
+document.getElementById('selMonth').addEventListener('change', e=>{ data.selMonth = num(e.target.value); renderAll(); });
+
+/* ---------- Table ---------- */
+function renderTable(){
+  const sm = data.selMonth;
+  let h = '<tr><th style="width:170px">อุปกรณ์</th>';
+  data.pastYears.forEach((y,i)=> h += `<th><input class="v" style="background:#d9dee8" value="${esc(y)}" onchange="data.pastYears[${i}]=this.value;renderAll()"></th>`);
+  MONTHS.forEach((m,i)=> h += `<th class="${i==sm?'sel':''}">${m}</th>`);
+  h += '<th>รวมปี '+data.year+'</th><th class="noprint"></th></tr>';
+  data.rows.forEach((r,ri)=>{
+    let rs=0; r.m.forEach(v=>rs+=num(v));
+    h += `<tr><td class="name"><span class="sw" style="background:${COLORS[ri%COLORS.length]}"></span><input value="${esc(r.name)}" onchange="data.rows[${ri}].name=this.value;renderAll()"></td>`;
+    r.past.forEach((v,i)=> h += `<td><input class="v" type="number" min="0" value="${num(v)}" oninput="data.rows[${ri}].past[${i}]=num(this.value);drawChart()"></td>`);
+    r.m.forEach((v,i)=> h += `<td class="${i==sm?'sel':''}"><input class="v" type="number" min="0" value="${num(v)}" oninput="data.rows[${ri}].m[${i}]=num(this.value);updateSums();drawChart()"></td>`);
+    h += `<td class="sumcol" id="rs${ri}">${rs}</td><td class="noprint"><button class="del" title="ลบแถว" onclick="delRow(${ri})">✕</button></td></tr>`;
+  });
+  document.getElementById('tbl').innerHTML = h;
+}
+function updateSums(){
+  data.rows.forEach((r,ri)=>{ let s=0; r.m.forEach(v=>s+=num(v)); const el=document.getElementById('rs'+ri); if(el) el.textContent=s; });
+}
+function addRow(){ data.rows.push({name:'อุปกรณ์ใหม่', past:data.pastYears.map(()=>0), m:MONTHS.map(()=>0)}); renderAll(); }
+function delRow(i){
+  if(!confirm('ลบแถว "'+data.rows[i].name+'" ?')) return;
+  data.rows.splice(i,1);
+  data.notes = data.notes.filter(n=>n.row!==i).map(n=>({...n,row:n.row>i?n.row-1:n.row}));
+  renderAll();
+}
+
+/* ---------- Notes ---------- */
+function renderNotes(){
+  const box = document.getElementById('notes');
+  box.innerHTML = data.notes.map((n,ni)=>`
+    <div class="notes-row">
+      <select onchange="data.notes[${ni}].month=num(this.value);drawChart()">${MONTHS.map((m,i)=>`<option value="${i}" ${i==n.month?'selected':''}>${m}</option>`).join('')}</select>
+      <select onchange="data.notes[${ni}].row=num(this.value);drawChart()">${data.rows.map((r,i)=>`<option value="${i}" ${i==n.row?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
+      <input value="${esc(n.text)}" placeholder="รายละเอียดเหตุการณ์" oninput="data.notes[${ni}].text=this.value;drawChart()">
+      <button class="del" title="ลบ" onclick="data.notes.splice(${ni},1);renderAll()">✕</button>
+    </div>`).join('');
+}
+function addNote(){ data.notes.push({month:data.selMonth,row:0,text:''}); renderAll(); }
+
+/* ---------- Chart (SVG) ---------- */
+function wrapText(t, max){
+  const out=[]; let line='';
+  for(const ch of String(t)){ line+=ch; if(line.length>=max){ out.push(line); line=''; } }
+  if(line) out.push(line); return out.slice(0,3);
+}
+function drawChart(){
+  const svg = document.getElementById('chart');
+  const W=1400,H=440, L=176, R=10, T=20, B=40;
+  const cols = data.pastYears.length + 12;
+  const cw = (W-L-R)/cols, ph = H-T-B;
+  const series = data.rows.length;
+  let maxV = 0; data.rows.forEach(r=>[...r.past,...r.m].forEach(v=>maxV=Math.max(maxV,num(v))));
+  const yMax = Math.max(5, maxV+1);
+  const y = v => T + ph - (v/yMax)*ph;
+  let s = '';
+  // grid
+  for(let g=0; g<=yMax; g++){
+    s += `<line x1="${L}" x2="${W-R}" y1="${y(g)}" y2="${y(g)}" stroke="#9aa3b2" stroke-width="1"/>`;
+    s += `<text x="${L-12}" y="${y(g)+5}" font-size="16" font-weight="700" text-anchor="end" fill="#1f2937">${g}</text>`;
+  }
+  // selected month highlight
+  const selX = L + (data.pastYears.length + data.selMonth)*cw;
+  s += `<rect x="${selX+1}" y="${T}" width="${cw-2}" height="${ph}" fill="none" stroke="#e3001b" stroke-width="3"/>`;
+  // bars
+  const bw = Math.min(14, (cw-10)/series);
+  const barPos = {};
+  for(let c=0;c<cols;c++){
+    const x0 = L + c*cw + (cw - bw*series)/2;
+    data.rows.forEach((r,ri)=>{
+      const v = c < data.pastYears.length ? num(r.past[c]) : num(r.m[c-data.pastYears.length]);
+      const x = x0 + ri*bw;
+      barPos[c+'_'+ri] = {x:x+bw/2, y:y(v)};
+      if(v>0){
+        s += `<rect x="${x}" y="${y(v)}" width="${bw-2}" height="${y(0)-y(v)}" fill="${COLORS[ri%COLORS.length]}"/>`;
+        s += `<text x="${x+bw/2-1}" y="${y(v)-5}" font-size="14" text-anchor="middle" fill="#334155">${v}</text>`;
+      }
+    });
+    const lbl = c < data.pastYears.length ? data.pastYears[c] : MONTHS[c-data.pastYears.length];
+    s += `<text x="${L+c*cw+cw/2}" y="${H-12}" font-size="17" font-weight="800" text-anchor="middle" fill="#1f2937">${esc(lbl)}</text>`;
+  }
+  s += `<line x1="${L}" x2="${L}" y1="${T}" y2="${T+ph}" stroke="#16a34a" stroke-width="3"/>`;
+  // notes (callouts)
+  const noteCols = ['#16a34a','#1e3a8a','#7030a0','#c55a11'];
+  const nn = data.notes.filter(n=>n.text && n.text.trim());
+  const boxW = 340, gap = 20;
+  const startX = Math.max(L+10, (W - (nn.length*boxW + (nn.length-1)*gap))/2);
+  nn.forEach((n,i)=>{
+    const lines = wrapText(n.text, 46);
+    const bx = Math.min(startX + i*(boxW+gap), W-R-boxW), by = T+6 + (i%2)*10;
+    const bh = lines.length*18 + 10;
+    const red = i%2===1;
+    s += `<rect x="${bx}" y="${by}" width="${boxW}" height="${bh}" fill="${red?'#e3001b':'#eceff4'}" stroke="${red?'#1e3a8a':'#e3001b'}" stroke-width="2"/>`;
+    lines.forEach((ln,li)=> s += `<text x="${bx+boxW/2}" y="${by+20+li*18}" font-size="14" font-weight="${red?700:400}" text-anchor="middle" fill="${red?'#fff':'#1f2937'}">${esc(ln)}</text>`);
+    const p = barPos[(data.pastYears.length+n.month)+'_'+n.row];
+    if(p){
+      const col = noteCols[i%noteCols.length];
+      const sx = bx + (i%2? 0 : boxW), sy = by + bh/2;
+      s += `<polyline points="${sx},${sy} ${p.x},${sy} ${p.x},${p.y-24}" fill="none" stroke="${col}" stroke-width="3" marker-end="url(#ar${i%noteCols.length})"/>`;
+    }
+  });
+  let defs = '<defs>' + noteCols.map((c,i)=>`<marker id="ar${i}" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`).join('') + '</defs>';
+  // total box
+  const t = total();
+  s += `<rect x="${W-R-330}" y="${T+ph*0.45}" width="300" height="74" fill="#00e000" stroke="#9ca3af"/>`;
+  s += `<text x="${W-R-180}" y="${T+ph*0.45+52}" font-size="46" font-weight="800" text-anchor="middle" fill="#1d4ed8">Total = ${t}</text>`;
+  svg.innerHTML = defs + s;
+}
+
+/* ---------- Export / Import / Reset ---------- */
+function exportJSON(){
+  const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'EquipmentBreakdown_GSP1_'+data.year+'.json';
+  a.click(); URL.revokeObjectURL(a.href);
+}
+function importJSON(e){
+  const f = e.target.files[0]; if(!f) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{
+    try{
+      const d = JSON.parse(rd.result);
+      if(!d.rows || !d.pastYears) throw 0;
+      data = d; renderAll(); saveData(); setStatus('✔ นำเข้าแล้ว');
+    }catch(err){ alert('ไฟล์ไม่ถูกต้อง'); }
+    e.target.value='';
+  };
+  rd.readAsText(f);
+}
+function resetData(){
+  if(!confirm('คืนค่าข้อมูลตั้งต้นทั้งหมด? ข้อมูลที่บันทึกไว้จะถูกแทนที่')) return;
+  data = clone(DEFAULT); saveData(); renderAll();
+}
+
+function renderAll(){ renderToolbar(); renderTable(); renderNotes(); drawChart(); }
+load(); renderAll();
+</script>
 </body>
 </html>
